@@ -1,6 +1,7 @@
 import json
 import logging
 import os
+import time
 import requests
 
 from flask import Flask, request, jsonify
@@ -14,10 +15,18 @@ app = Flask(__name__)
 
 def airflow_token():
     logging.info("Getting token")
-    r = requests.post(AIRFLOW_AUTH_URL,
-                      json={"username": os.environ["AIRFLOW_USER"],
-                            "password": os.environ["AIRFLOW_PASSWORD"]},
-                      timeout=30)
+    # The first call after a long idle can 500: the api-server's FAB session
+    # cleanup hits a DB connection Postgres already closed. That error drops
+    # the pool, so the next try gets a fresh connection.
+    for _ in range(3):
+        r = requests.post(AIRFLOW_AUTH_URL,
+                          json={"username": os.environ["AIRFLOW_USER"],
+                                "password": os.environ["AIRFLOW_PASSWORD"]},
+                          timeout=30)
+        if r.status_code < 500:
+            break
+        logging.warning("token request failed (%s), retrying", r.status_code)
+        time.sleep(2)
     r.raise_for_status()
     return r.json()["access_token"]
 
@@ -30,8 +39,11 @@ def invoke_airflow_dag(dag_id, repository_id, branch_name, last_commit_id, new_c
                 'conf':
                       {
                           'source': 'lakefs',
-                          'repository_id': repository_id,
-                          'branch_name': branch_name,
+                          # not repository_id/branch_name: roger reads those as a
+                          # manual override and swaps every task's inputs for a
+                          # full download of this one repo
+                          'lakefs_repository_id': repository_id,
+                          'lakefs_branch_id': branch_name,
                           'commit_id' : commit_id
                       }
             }
@@ -127,10 +139,6 @@ if __name__ == '__main__':
     logging.getLogger().addHandler(logging.StreamHandler())
     AIRFLOW_URL = os.environ.get("AIRFLOW_URL", AIRFLOW_URL)
     AIRFLOW_AUTH_URL = os.environ.get("AIRFLOW_AUTH_URL", AIRFLOW_AUTH_URL)
-    app.debug = True
+    # never debug=True: it serves Werkzeug's interactive debugger (code
+    # execution, PIN printed in the pod log) on every interface
     app.run(host='0.0.0.0', port=8001)
-
-    # app.run(host=os.getenv("HOST", "127.0.0.1"),
-    #         port=8001,
-    #         debug=os.getenv("FLASK_DEBUG") == "1",
-    #         use_reloader=False)
