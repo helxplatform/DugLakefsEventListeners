@@ -12,9 +12,25 @@ Structure:
 
 Currently supported endpoints:
 
+      /relay?dag_id=<dag>
       /invoke_airflow_with_diff
 
-It supports POST requests and listens for coming requests from LakeFS on `post-create-tag` event. It will invoke Airflow API to run a specified dag and supply dag with following parameters:
+`/relay` takes any lakeFS branch event (e.g. `post-commit`, `post-merge`) and
+starts one run of `<dag>` with this conf:
+
+     source: lakefs
+     lakefs_repository_id
+     lakefs_branch_id
+     commit_id
+
+It deliberately does not send `repository_id`/`branch_name`: roger treats those
+as a manual override and replaces every task's inputs with a full download of
+that one repository. Point a lakeFS webhook at
+`http://<release>-duglakefseventlisteners-service.<ns>.svc.cluster.local/relay?dag_id=<dag>`.
+
+Run the check with `python test/test_relay.py`.
+
+`/invoke_airflow_with_diff` supports POST requests and listens for coming requests from LakeFS on `post-create-tag` event. It will invoke Airflow API to run a specified dag and supply dag with following parameters:
 
 
      repository_id

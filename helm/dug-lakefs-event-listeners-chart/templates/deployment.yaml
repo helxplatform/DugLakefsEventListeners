@@ -1,7 +1,7 @@
 apiVersion: apps/v1
 kind: Deployment
 metadata:
-  name: {{ .Release.Name }}
+  name: {{ include "DugLakeFsEventListeners.fullname" . }}
   namespace: {{ .Release.Namespace }}
   labels:
     {{- include "DugLakeFsEventListeners.labels" . | nindent 4 }}
@@ -20,6 +20,8 @@ spec:
         {{- include "DugLakeFsEventListeners.labels" . | nindent 8 }}
     spec:
       restartPolicy: Always
+      securityContext:
+        {{- toYaml .Values.podSecurityContext | nindent 8 }}
       {{- with .Values.imagePullSecrets }}
       imagePullSecrets:
         {{- toYaml . | nindent 8 }}
@@ -28,11 +30,13 @@ spec:
         - name: pod-main
           image: "{{ .Values.image.repository }}:{{ .Values.image.tag | default .Chart.AppVersion }}"
           imagePullPolicy: {{ .Values.image.pullPolicy }}
+          securityContext:
+            {{- toYaml .Values.securityContext | nindent 12 }}
           env:
             - name: AIRFLOW_URL
-              value: {{ .Values.Airflow.url}}
+              value: {{ tpl .Values.Airflow.url . | quote }}
             - name: AIRFLOW_AUTH_URL
-              value: {{ .Values.Airflow.auth}}
+              value: {{ tpl .Values.Airflow.auth . | quote }}
             - name: AIRFLOW_USER
               valueFrom:
                 secretKeyRef:
